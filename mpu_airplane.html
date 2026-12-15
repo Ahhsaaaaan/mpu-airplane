@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cyberpunk Vehicle Telemetry Simulator</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #070112;
+      font-family: 'Courier New', Courier, monospace;
+      color: #00f3ff;
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.12) 0px,
+        rgba(0, 0, 0, 0.12) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    #hud {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 10;
+      background: rgba(10, 4, 28, 0.84);
+      padding: 18px 22px;
+      border: 1px solid #00f3ff;
+      box-shadow: 0 0 18px rgba(0, 243, 255, 0.25), inset 0 0 12px rgba(255, 0, 127, 0.15);
+      clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+      min-width: 270px;
+    }
+
+    .hud-title {
+      font-size: 11px;
+      letter-spacing: 2px;
+      color: #ff007f;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+      font-weight: bold;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
+      background: #00f3ff;
+      color: #070112;
+      border: none;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-weight: 800;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.45);
+      transition: 0.15s ease;
+    }
+
+    button:hover {
+      background: #ffffff;
+      box-shadow: 0 0 16px #00f3ff;
+    }
+
+    button.secondary {
+      background: transparent;
+      color: #ff007f;
+      border: 1px solid #ff007f;
+      box-shadow: 0 0 10px rgba(255, 0, 127, 0.25);
+    }
+
+    button.secondary:hover {
+      background: #ff007f;
+      color: #070112;
+    }
+
+    /* Vehicle Selector Bar */
+    .vehicle-section {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(0, 243, 255, 0.25);
+    }
+
+    .vehicle-label {
+      font-size: 10px;
+      letter-spacing: 1.5px;
+      color: #90e0ef;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+
+    .vehicle-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .vehicle-btn {
+      flex: 1;
+      background: rgba(0, 243, 255, 0.08);
+      color: #00f3ff;
+      border: 1px solid rgba(0, 243, 255, 0.45);
+      box-shadow: none;
+      padding: 6px 10px;
+      font-size: 11px;
+    }
+
+    .vehicle-btn:hover {
+      background: rgba(0, 243, 255, 0.25);
+      color: #ffffff;
+      box-shadow: 0 0 10px rgba(0, 243, 255, 0.35);
+    }
+
+    .vehicle-btn.active {
+      background: #ff007f;
+      color: #070112;
+      border-color: #ff007f;
+      box-shadow: 0 0 12px rgba(255, 0, 127, 0.55);
+    }
+
+    .status {
+      font-size: 11px;
+      color: #b8c0ff;
+      margin-top: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(0, 243, 255, 0.25);
+    }
+
+    .telemetry {
+      margin-top: 10px;
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    .telemetry span {
+      color: #ff007f;
+      font-weight: bold;
+      text-shadow: 0 0 8px rgba(255, 0, 127, 0.6);
+    }
+
+    #reticle {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 170px;
+      height: 170px;
+      transform: translate(-50%, -50%);
+      border: 1px dashed rgba(0, 243, 255, 0.2);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 4;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="hud-title">// NEURAL FLIGHT LINK</div>
+    <div class="btn-row">
+      <button id="connectBtn">Connect ESP32</button>
+      <button id="resetYawBtn" class="secondary">Reset Yaw</button>
+    </div>
+
+    <div class="vehicle-section">
+      <div class="vehicle-label">Select Vehicle</div>
+      <div class="vehicle-row">
+        <button id="btnJet" class="vehicle-btn active">Jet</button>
+        <button id="btnBike" class="vehicle-btn"> Bike</button>
+      </div>
+    </div>
+
+    <div class="status" id="status">SYS: DISCONNECTED</div>
+    <div class="telemetry">
+      PITCH :: <span id="pitchVal">0.0</span>&deg;<br />
+      ROLL  :: <span id="rollVal">0.0</span>&deg;<br />
+      YAW   :: <span id="yawVal">0.0</span>&deg;
+    </div>
+  </div>
+
+  <div id="reticle"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    // ==========================================
+    // 1. CYBERPUNK SCENE, FOG & CAMERA
+    // ==========================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070112);
+    scene.fog = new THREE.FogExp2(0x070112, 0.0105);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 250);
+    camera.position.set(0, 2.35, 6.8);
+    camera.lookAt(0, 0.15, -4);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(1); // Keeps GPU load light on Retina screens
+    document.body.appendChild(renderer.domElement);
+
+    // ==========================================
+    // 2. BALANCED CYBERPUNK LIGHTING (NO FLOOR GLARE)
+    // ==========================================
+    const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x240b36, 1.35);
+    scene.add(hemiLight);
+
+    const topRimLight = new THREE.DirectionalLight(0xe0f2fe, 1.25);
+    topRimLight.position.set(2, 14, 10);
+    scene.add(topRimLight);
+
+    const magentaRimLight = new THREE.DirectionalLight(0xff007f, 0.75);
+    magentaRimLight.position.set(0, 6, -18);
+    scene.add(magentaRimLight);
+
+    // ==========================================
+    // 3. SYNTHWAVE HORIZON SUN, GLOW HALO & 360° STARS
+    // ==========================================
+    function createSunTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, 0, 512);
+      grad.addColorStop(0.0, '#ffe600');
+      grad.addColorStop(0.45, '#ff2a85');
+      grad.addColorStop(1.0, '#7000ff');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      ctx.globalCompositeOperation = 'destination-out';
+      for (let y = 260; y < 512; y += 22) {
+        const stripeHeight = ((y - 250) / 260) * 12 + 2;
+        ctx.fillRect(0, y, 512, stripeHeight);
+      }
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function createSunHaloTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createRadialGradient(128, 128, 24, 128, 128, 128);
+      grad.addColorStop(0.0, 'rgba(255, 42, 133, 0.55)');
+      grad.addColorStop(0.5, 'rgba(112, 0, 255, 0.22)');
+      grad.addColorStop(1.0, 'rgba(7, 1, 18, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    const sunHalo = new THREE.Mesh(
+      new THREE.PlaneGeometry(130, 130),
+      new THREE.MeshBasicMaterial({
+        map: createSunHaloTexture(),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false
+      })
+    );
+    sunHalo.position.set(0, 16, -162);
+    scene.add(sunHalo);
+
+    const sun = new THREE.Mesh(
+      new THREE.CircleGeometry(36, 48),
+      new THREE.MeshBasicMaterial({ map: createSunTexture(), transparent: true, fog: false })
+    );
+    sun.position.set(0, 16, -160);
+    scene.add(sun);
+
+    // 360-degree starfield surrounding the sky
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 800;
+    const starPos = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    const cCyan = new THREE.Color(0x00f3ff);
+    const cPink = new THREE.Color(0xff4da6);
+
+    for (let i = 0; i < starCount; i++) {
+      starPos[i * 3 + 0] = (Math.random() - 0.5) * 360;
+      starPos[i * 3 + 1] = Math.random() * 110 + 10;
+      starPos[i * 3 + 2] = (Math.random() - 0.5) * 360;
+
+      const c = Math.random() > 0.35 ? cCyan : cPink;
+      starColors[i * 3 + 0] = c.r;
+      starColors[i * 3 + 1] = c.g;
+      starColors[i * 3 + 2] = c.b;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    const stars = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ size: 0.45, vertexColors: true, transparent: true, opacity: 0.85 })
+    );
+    scene.add(stars);
+
+    // ==========================================
+    // 4. INFINITE CYBERPUNK GRID, AVENUES & 360° CITY
+    // ==========================================
+    const WORLD_SPAN = 240;
+    const HALF_SPAN = WORLD_SPAN / 2;
+    const GRID_CELL = 3;
+    const AVENUE_STEP = 80; // Repeating highway avenues every 80 units
+
+    const grid = new THREE.GridHelper(WORLD_SPAN, WORLD_SPAN / GRID_CELL, 0xff007f, 0x260c42);
+    grid.position.y = -3.0;
+    scene.add(grid);
+
+    // Repeating highway lane guide lines across parallel avenues
+    const guideMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff, transparent: true, opacity: 0.35 });
+    const guideLines = [];
+    [-AVENUE_STEP, 0, AVENUE_STEP].forEach((avenueX) => {
+      [-3.0, 3.0].forEach((offsetX) => {
+        const line = new THREE.Mesh(new THREE.PlaneGeometry(0.06, WORLD_SPAN), guideMat);
+        line.rotation.x = -Math.PI / 2;
+        line.position.set(avenueX + offsetX, -2.99, 0);
+        scene.add(line);
+        guideLines.push(line);
+      });
+    });
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD_SPAN * 1.5, WORLD_SPAN * 1.5),
+      new THREE.MeshStandardMaterial({ color: 0x060110, roughness: 0.95, metalness: 0.05 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -3.02;
+    scene.add(floor);
+
+    function createBuildingTexture(edgeHex, windowPalette) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#080316';
+      ctx.fillRect(0, 0, 128, 256);
+
+      for (let y = 12; y < 244; y += 14) {
+        if (y % 70 === 12) continue;
+        for (let x = 12; x < 116; x += 16) {
+          if (Math.random() > 0.38) {
+            ctx.fillStyle = windowPalette[Math.floor(Math.random() * windowPalette.length)];
+            ctx.globalAlpha = 0.55 + Math.random() * 0.45;
+            ctx.fillRect(x, y, 8, 5);
+            ctx.globalAlpha = 1.0;
+          }
+        }
+      }
+
+      ctx.fillStyle = edgeHex;
+      ctx.fillRect(0, 0, 3, 256);
+      ctx.fillRect(125, 0, 3, 256);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    const cyanTex = createBuildingTexture('#00f3ff', ['#00f3ff', '#7dd3fc', '#bae6fd']);
+    const pinkTex = createBuildingTexture('#ff007f', ['#ff007f', '#f472b6', '#e879f9']);
+
+    const cyanBldgMat = new THREE.MeshStandardMaterial({
+      map: cyanTex,
+      emissive: 0xffffff,
+      emissiveMap: cyanTex,
+      emissiveIntensity: 0.85,
+      roughness: 0.5,
+      metalness: 0.3
+    });
+
+    const pinkBldgMat = new THREE.MeshStandardMaterial({
+      map: pinkTex,
+      emissive: 0xffffff,
+      emissiveMap: pinkTex,
+      emissiveIntensity: 0.85,
+      roughness: 0.5,
+      metalness: 0.3
+    });
+
+    // Populate 360° city blocks while keeping highway & cross-street avenues clear
+    const buildings = [];
+    let placed = 0;
+    let attempts = 0;
+    while (placed < 120 && attempts < 1000) {
+      attempts++;
+      const bx = (Math.random() - 0.5) * WORLD_SPAN;
+      const bz = (Math.random() - 0.5) * WORLD_SPAN;
+
+      const distFromHighway = Math.abs(bx - Math.round(bx / AVENUE_STEP) * AVENUE_STEP);
+      const distFromCross = Math.abs(bz - Math.round(bz / AVENUE_STEP) * AVENUE_STEP);
+      if (distFromHighway < 12.5 || distFromCross < 11.0) continue;
+
+      const isCyan = placed % 2 === 0;
+      const width = 4.2 + Math.random() * 4.5;
+      const depth = 4.2 + Math.random() * 4.5;
+      const height = 11 + Math.random() * 27;
+
+      const bldgGroup = new THREE.Group();
+      const mat = isCyan ? cyanBldgMat : pinkBldgMat;
+
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
+      mesh.position.y = height / 2;
+      bldgGroup.add(mesh);
+
+      const crown = new THREE.Mesh(
+        new THREE.BoxGeometry(width + 0.08, 0.14, depth + 0.08),
+        new THREE.MeshBasicMaterial({ color: isCyan ? 0x00f3ff : 0xff007f })
+      );
+      crown.position.y = height;
+      bldgGroup.add(crown);
+
+      bldgGroup.position.set(bx, -3.0, bz);
+      scene.add(bldgGroup);
+      buildings.push(bldgGroup);
+      placed++;
+    }
+
+    // Shared Vehicle Materials
+    const primaryHullMat = new THREE.MeshStandardMaterial({
+      color: 0x4b5d82,
+      metalness: 0.42,
+      roughness: 0.32
+    });
+    const secondaryWingMat = new THREE.MeshStandardMaterial({
+      color: 0x2c3854,
+      metalness: 0.45,
+      roughness: 0.35
+    });
+    const darkMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x161b29,
+      metalness: 0.6,
+      roughness: 0.4
+    });
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0x0b253a,
+      emissive: 0x006688,
+      emissiveIntensity: 0.55,
+      metalness: 0.85,
+      roughness: 0.1
+    });
+    const neonCyanMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+    const neonPinkMat = new THREE.MeshBasicMaterial({ color: 0xff007f });
+
+    // ==========================================
+    // 5A. VEHICLE 1: SCULPTED 3D FIGHTER JET
+    // ==========================================
+    const airplane = new THREE.Group();
+    airplane.rotation.order = 'YXZ';
+
+    const fuselagePoints = [
+      new THREE.Vector2(0.00,  3.35),
+      new THREE.Vector2(0.08,  2.85),
+      new THREE.Vector2(0.22,  2.10),
+      new THREE.Vector2(0.35,  1.15),
+      new THREE.Vector2(0.42,  0.20),
+      new THREE.Vector2(0.41, -0.95),
+      new THREE.Vector2(0.34, -1.95),
+      new THREE.Vector2(0.00, -1.95)
+    ];
+    const fuselage = new THREE.Mesh(new THREE.LatheGeometry(fuselagePoints, 24), primaryHullMat);
+    fuselage.rotation.x = -Math.PI / 2;
+    fuselage.scale.set(1.22, 1.0, 0.74);
+    airplane.add(fuselage);
+
+    const noseSpike = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.45, 8), neonCyanMat);
+    noseSpike.rotation.x = -Math.PI / 2;
+    noseSpike.position.z = -3.52;
+    airplane.add(noseSpike);
+
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.025, 2.3), neonCyanMat);
+    spine.position.set(0, 0.305, 0.55);
+    airplane.add(spine);
+
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.26, 20, 14), canopyMat);
+    canopy.scale.set(0.88, 0.72, 2.65);
+    canopy.position.set(0, 0.27, -0.95);
+    airplane.add(canopy);
+
+    const canopyFrame = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.022, 8, 24), darkMetalMat);
+    canopyFrame.rotation.x = Math.PI / 2;
+    canopyFrame.scale.set(0.92, 2.65, 1.0);
+    canopyFrame.position.set(0, 0.22, -0.95);
+    airplane.add(canopyFrame);
+
+    [-1, 1].forEach((side) => {
+      const intake = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 1.85), secondaryWingMat);
+      intake.position.set(side * 0.44, -0.02, 0.25);
+      intake.rotation.y = side * -0.05;
+      airplane.add(intake);
+
+      const intakeMouth = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.18), darkMetalMat);
+      intakeMouth.rotation.y = Math.PI;
+      intakeMouth.position.set(side * 0.45, -0.02, -0.68);
+      airplane.add(intakeMouth);
+    });
+
+    function createSweptWing(side) {
+      const shape = new THREE.Shape();
+      shape.moveTo(side * 0.38, -0.55);
+      shape.lineTo(side * 3.15,  0.80);
+      shape.lineTo(side * 3.15,  1.28);
+      shape.lineTo(side * 0.38,  1.15);
+      shape.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.05,
+        bevelEnabled: true,
+        bevelThickness: 0.018,
+        bevelSize: 0.025,
+        bevelSegments: 2
+      });
+      const mesh = new THREE.Mesh(geo, secondaryWingMat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.y = 0.02;
+      return mesh;
+    }
+
+    airplane.add(createSweptWing(-1));
+    airplane.add(createSweptWing(1));
+
+    [-1, 1].forEach((side) => {
+      const rail = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.032, 0.95, 8),
+        side === -1 ? neonPinkMat : neonCyanMat
+      );
+      rail.rotation.x = Math.PI / 2;
+      rail.position.set(side * 3.18, 0.0, 0.98);
+      airplane.add(rail);
+
+      const edgePoints = [
+        new THREE.Vector3(side * 0.42, 0.02, -0.56),
+        new THREE.Vector3(side * 3.16, 0.02,  0.80)
+      ];
+      const edgeGeo = new THREE.BufferGeometry().setFromPoints(edgePoints);
+      const edgeLine = new THREE.Line(
+        edgeGeo,
+        new THREE.LineBasicMaterial({ color: side === -1 ? 0xff007f : 0x00f3ff })
+      );
+      airplane.add(edgeLine);
+    });
+
+    function createTailplane(side) {
+      const shape = new THREE.Shape();
+      shape.moveTo(side * 0.34, 1.38);
+      shape.lineTo(side * 1.42, 1.98);
+      shape.lineTo(side * 1.42, 2.26);
+      shape.lineTo(side * 0.34, 2.02);
+      shape.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.035,
+        bevelEnabled: true,
+        bevelThickness: 0.012,
+        bevelSize: 0.015,
+        bevelSegments: 1
+      });
+      const mesh = new THREE.Mesh(geo, primaryHullMat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.y = 0.03;
+      return mesh;
+    }
+
+    airplane.add(createTailplane(-1));
+    airplane.add(createTailplane(1));
+
+    function createVerticalFin(side) {
+      const finGroup = new THREE.Group();
+      finGroup.position.set(side * 0.36, 0.14, 1.18);
+      finGroup.rotation.z = side * -0.26;
+
+      const finShape = new THREE.Shape();
+      finShape.moveTo(0.0, 0.0);
+      finShape.lineTo(0.88, 0.0);
+      finShape.lineTo(1.05, 0.92);
+      finShape.lineTo(0.55, 0.92);
+      finShape.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(finShape, {
+        depth: 0.028,
+        bevelEnabled: true,
+        bevelThickness: 0.01,
+        bevelSize: 0.01,
+        bevelSegments: 1
+      });
+      const fin = new THREE.Mesh(geo, primaryHullMat);
+      fin.rotation.y = -Math.PI / 2;
+      fin.position.x = 0.014;
+      finGroup.add(fin);
+
+      return finGroup;
+    }
+
+    airplane.add(createVerticalFin(-1));
+    airplane.add(createVerticalFin(1));
+
+    const leftFlame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.15, 14), neonCyanMat);
+    leftFlame.rotation.x = Math.PI / 2;
+    leftFlame.position.set(-0.22, 0.0, 2.65);
+    airplane.add(leftFlame);
+
+    const rightFlame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.15, 14), neonPinkMat);
+    rightFlame.rotation.x = Math.PI / 2;
+    rightFlame.position.set(0.22, 0.0, 2.65);
+    airplane.add(rightFlame);
+
+    [-1, 1].forEach((side) => {
+      const nozzle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.17, 0.21, 0.36, 16),
+        darkMetalMat
+      );
+      nozzle.rotation.x = Math.PI / 2;
+      nozzle.position.set(side * 0.22, 0.0, 2.02);
+      airplane.add(nozzle);
+
+      const burnerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.15, 0.018, 8, 20),
+        side === -1 ? neonCyanMat : neonPinkMat
+      );
+      burnerRing.position.set(side * 0.22, 0.0, 2.20);
+      airplane.add(burnerRing);
+    });
+
+    scene.add(airplane);
+
+    // ==========================================
+    // 5B. VEHICLE 2: CYBERPUNK TRON LIGHT CYCLE
+    // ==========================================
+    const tronBike = new THREE.Group();
+    tronBike.rotation.order = 'YXZ';
+    tronBike.visible = false;
+    tronBike.position.y = -2.20; // Tire bottom (0.80 radius) touches floor at -3.00
+
+    const bikeBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x1a2234,
+      metalness: 0.65,
+      roughness: 0.25
+    });
+    const bikeArmorMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4d70,
+      metalness: 0.5,
+      roughness: 0.3
+    });
+
+    const wheelSpinners = [];
+    function createHublessWheel(zPos, glowMat) {
+      const wheelGroup = new THREE.Group();
+      wheelGroup.position.set(0, 0, zPos);
+
+      const tire = new THREE.Mesh(
+        new THREE.TorusGeometry(0.66, 0.14, 18, 40),
+        darkMetalMat
+      );
+      tire.rotation.y = Math.PI / 2;
+      wheelGroup.add(tire);
+
+      const neonRim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.54, 0.032, 12, 40),
+        glowMat
+      );
+      neonRim.rotation.y = Math.PI / 2;
+      wheelGroup.add(neonRim);
+
+      const innerShroud = new THREE.Mesh(
+        new THREE.TorusGeometry(0.47, 0.042, 12, 36),
+        bikeArmorMat
+      );
+      innerShroud.rotation.y = Math.PI / 2;
+      wheelGroup.add(innerShroud);
+
+      const spinRing = new THREE.Group();
+      for (let i = 0; i < 4; i++) {
+        const angle = (i / 4) * Math.PI * 2;
+        const node = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.06), glowMat);
+        node.position.set(0, Math.sin(angle) * 0.50, Math.cos(angle) * 0.50);
+        node.rotation.x = -angle;
+        spinRing.add(node);
+      }
+      wheelGroup.add(spinRing);
+      wheelSpinners.push(spinRing);
+
+      return wheelGroup;
+    }
+
+    const frontWheel = createHublessWheel(-1.62, neonCyanMat);
+    const rearWheel = createHublessWheel(1.62, neonCyanMat);
+    tronBike.add(frontWheel);
+    tronBike.add(rearWheel);
+
+    const bikeShape = new THREE.Shape();
+    bikeShape.moveTo( 2.38,  0.10);
+    bikeShape.lineTo( 1.92,  0.86);
+    bikeShape.lineTo( 0.85,  1.06);
+    bikeShape.lineTo( 0.15,  0.64);
+    bikeShape.lineTo(-0.78,  0.88);
+    bikeShape.lineTo(-1.88,  0.84);
+    bikeShape.lineTo(-2.36,  0.18);
+    bikeShape.lineTo(-1.30, -0.26);
+    bikeShape.lineTo( 1.30, -0.26);
+    bikeShape.closePath();
+
+    const bikeBodyGeo = new THREE.ExtrudeGeometry(bikeShape, {
+      depth: 0.44,
+      bevelEnabled: true,
+      bevelThickness: 0.05,
+      bevelSize: 0.04,
+      bevelSegments: 3
+    });
+    bikeBodyGeo.translate(0, 0, -0.22);
+    const bikeBody = new THREE.Mesh(bikeBodyGeo, bikeBodyMat);
+    bikeBody.rotation.y = Math.PI / 2;
+    tronBike.add(bikeBody);
+
+    const bikeCanopy = new THREE.Mesh(
+      new THREE.SphereGeometry(0.26, 18, 14),
+      canopyMat
+    );
+    bikeCanopy.scale.set(0.95, 0.65, 2.45);
+    bikeCanopy.position.set(0, 0.86, -0.42);
+    tronBike.add(bikeCanopy);
+
+    [-1, 1].forEach((side) => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.27, 0.14, -2.35),
+        new THREE.Vector3(side * 0.28, 0.84, -1.62),
+        new THREE.Vector3(side * 0.28, 0.98, -0.65),
+        new THREE.Vector3(side * 0.27, 0.58,  0.15),
+        new THREE.Vector3(side * 0.28, 0.84,  1.35),
+        new THREE.Vector3(side * 0.27, 0.20,  2.32)
+      ]);
+      const stripGeo = new THREE.TubeGeometry(curve, 32, 0.022, 8, false);
+      const stripMesh = new THREE.Mesh(stripGeo, side === -1 ? neonPinkMat : neonCyanMat);
+      tronBike.add(stripMesh);
+
+      const lowerRail = new THREE.Mesh(
+        new THREE.BoxGeometry(0.03, 0.03, 2.3),
+        neonCyanMat
+      );
+      lowerRail.position.set(side * 0.26, -0.18, 0);
+      tronBike.add(lowerRail);
+    });
+
+    const bikeSpine = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 2.8), neonPinkMat);
+    bikeSpine.position.set(0, 0.90, 0.35);
+    tronBike.add(bikeSpine);
+
+    // 3D World-Space Tron Light Ribbon Trail following the bike's actual path
+    const TRAIL_SEGS = 28;
+    const trailVerts = new Float32Array((TRAIL_SEGS + 1) * 2 * 3);
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(trailVerts, 3));
+    const trailIndices = [];
+    for (let i = 0; i < TRAIL_SEGS; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      trailIndices.push(a, b, c, b, d, c);
+    }
+    trailGeo.setIndex(trailIndices);
+
+    const lightTrail = new THREE.Mesh(
+      trailGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x00f3ff,
+        transparent: true,
+        opacity: 0.48,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
+    );
+    lightTrail.frustumCulled = false;
+    lightTrail.visible = false;
+    scene.add(lightTrail);
+
+    const trailHistory = [];
+    function resetLightTrail() {
+      trailHistory.length = 0;
+      const h = tronBike.rotation.y;
+      const rearX = tronBike.position.x + Math.sin(h) * 2.20;
+      const rearZ = tronBike.position.z + Math.cos(h) * 2.20;
+      for (let i = 0; i <= TRAIL_SEGS; i++) {
+        trailHistory.push({
+          x: rearX + Math.sin(h) * (i * 0.55),
+          z: rearZ + Math.cos(h) * (i * 0.55)
+        });
+      }
+    }
+
+    function updateLightTrail() {
+      const h = tronBike.rotation.y;
+      const rearX = tronBike.position.x + Math.sin(h) * 2.20;
+      const rearZ = tronBike.position.z + Math.cos(h) * 2.20;
+
+      trailHistory.unshift({ x: rearX, z: rearZ });
+      if (trailHistory.length > TRAIL_SEGS + 1) {
+        trailHistory.pop();
+      }
+
+      let ptr = 0;
+      for (let i = 0; i < trailHistory.length; i++) {
+        const pt = trailHistory[i];
+        trailVerts[ptr++] = pt.x;
+        trailVerts[ptr++] = -2.22;
+        trailVerts[ptr++] = pt.z;
+
+        trailVerts[ptr++] = pt.x;
+        trailVerts[ptr++] = -2.99;
+        trailVerts[ptr++] = pt.z;
+      }
+      trailGeo.attributes.position.needsUpdate = true;
+    }
+
+    scene.add(tronBike);
+
+    // ==========================================
+    // 6. VEHICLE SWITCHER LOGIC
+    // ==========================================
+    let currentVehicle = 'jet';
+    const btnJet = document.getElementById('btnJet');
+    const btnBike = document.getElementById('btnBike');
+
+    function setVehicle(mode) {
+      if (mode === currentVehicle) return;
+
+      const prev = currentVehicle === 'jet' ? airplane : tronBike;
+      const next = mode === 'jet' ? airplane : tronBike;
+
+      // Keep position & heading continuous when switching vehicles
+      next.position.x = prev.position.x;
+      next.position.z = prev.position.z;
+      next.rotation.y = prev.rotation.y;
+
+      currentVehicle = mode;
+      if (mode === 'jet') {
+        airplane.visible = true;
+        tronBike.visible = false;
+        lightTrail.visible = false;
+        btnJet.classList.add('active');
+        btnBike.classList.remove('active');
+      } else {
+        airplane.visible = false;
+        tronBike.visible = true;
+        lightTrail.visible = true;
+        resetLightTrail();
+        btnBike.classList.add('active');
+        btnJet.classList.remove('active');
+      }
+    }
+
+    btnJet.addEventListener('click', () => setVehicle('jet'));
+    btnBike.addEventListener('click', () => setVehicle('bike'));
+
+    // ==========================================
+    // 7. WEB SERIAL CONNECTION
+    // ==========================================
+    let targetPitch = 0;
+    let targetRoll = 0;
+    let targetYaw = 0;
+    let writer = null;
+    let isPaused = false;
+
+    document.getElementById('connectBtn').addEventListener('click', async () => {
+      isPaused = true;
+      document.getElementById('status').textContent = 'SYS: SCANNING PORTS...';
+
+      let port;
+      try {
+        port = await navigator.serial.requestPort({
+          filters: [
+            { usbVendorId: 0x10C4 },
+            { usbVendorId: 0x1A86 },
+            { usbVendorId: 0x0403 },
+            { usbVendorId: 0x303A }
+          ]
+        });
+      } catch (err) {
+        document.getElementById('status').textContent = 'ERR: ' + err.message;
+        isPaused = false;
+        return;
+      }
+
+      isPaused = false;
+
+      try {
+        await port.open({ baudRate: 115200 });
+        document.getElementById('status').textContent = 'SYS: LINK ESTABLISHED';
+
+        writer = port.writable.getWriter();
+
+        const decoder = new TextDecoderStream();
+        port.readable.pipeTo(decoder.writable);
+        const reader = decoder.readable.getReader();
+
+        let buffer = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+
+          buffer += value;
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+
+          for (const line of lines) {
+            const clean = line.trim();
+            if (clean.startsWith('#')) {
+              document.getElementById('status').textContent = 'SYS: ' + clean.replace('#', '').trim().toUpperCase();
+              continue;
+            }
+
+            const parts = clean.split(',');
+            if (parts.length === 3) {
+              const p = parseFloat(parts[0]);
+              const r = parseFloat(parts[1]);
+              const y = parseFloat(parts[2]);
+              if (!isNaN(p) && !isNaN(r) && !isNaN(y)) {
+                targetPitch = p;
+                targetRoll = r;
+                targetYaw = y;
+                document.getElementById('pitchVal').textContent = p.toFixed(1);
+                document.getElementById('rollVal').textContent = r.toFixed(1);
+                document.getElementById('yawVal').textContent = y.toFixed(1);
+              }
+            }
+          }
+        }
+      } catch (err) {
+        document.getElementById('status').textContent = 'ERR: ' + err.message;
+      }
+    });
+
+    document.getElementById('resetYawBtn').addEventListener('click', async () => {
+      if (writer) {
+        await writer.write(new TextEncoder().encode('r'));
+      }
+    });
+
+    // ==========================================
+    // 8. ANIMATION LOOP (HEADING-DRIVEN WORLD & CHASE CAM)
+    // ==========================================
+    const deg2rad = Math.PI / 180;
+    const forwardSpeed = 0.55;
+    let clock = 0;
+    let camYaw = 0;
+    let camDist = 6.8;
+    let camHeight = 2.35;
+    let lookHeight = 0.15;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (isPaused) return;
+
+      clock += 0.15;
+
+      const activeVehicle = currentVehicle === 'jet' ? airplane : tronBike;
+
+      // 1. Update active vehicle orientation from IMU
+      activeVehicle.rotation.x = THREE.MathUtils.lerp(activeVehicle.rotation.x, -targetPitch * deg2rad, 0.25);
+      activeVehicle.rotation.z = THREE.MathUtils.lerp(activeVehicle.rotation.z, targetRoll * deg2rad, 0.25);
+      activeVehicle.rotation.y = THREE.MathUtils.lerp(activeVehicle.rotation.y, targetYaw * deg2rad, 0.25);
+
+      // 2. Move the active vehicle forward along its current Yaw heading
+      const heading = activeVehicle.rotation.y;
+      activeVehicle.position.x += -Math.sin(heading) * forwardSpeed;
+      activeVehicle.position.z += -Math.cos(heading) * forwardSpeed;
+
+      if (currentVehicle === 'jet') {
+        airplane.position.y = Math.sin(clock * 0.35) * 0.08;
+        const flameScale = 0.85 + Math.random() * 0.45;
+        leftFlame.scale.set(1, flameScale, 1);
+        rightFlame.scale.set(1, flameScale, 1);
+
+        camDist = THREE.MathUtils.lerp(camDist, 6.8, 0.1);
+        camHeight = THREE.MathUtils.lerp(camHeight, 2.35, 0.1);
+        lookHeight = THREE.MathUtils.lerp(lookHeight, 0.15, 0.1);
+      } else {
+        wheelSpinners.forEach((s) => { s.rotation.x -= 0.25; });
+        const steerAngle = THREE.MathUtils.clamp((targetYaw * deg2rad - heading) * 0.8, -0.35, 0.35);
+        frontWheel.rotation.y = THREE.MathUtils.lerp(frontWheel.rotation.y, steerAngle, 0.25);
+        updateLightTrail();
+
+        camDist = THREE.MathUtils.lerp(camDist, 5.6, 0.1);
+        camHeight = THREE.MathUtils.lerp(camHeight, 0.75, 0.1);
+        lookHeight = THREE.MathUtils.lerp(lookHeight, -1.70, 0.1);
+      }
+
+      // 3. Smoothly swing the chase camera behind the vehicle so the road & city turn with you
+      camYaw = THREE.MathUtils.lerp(camYaw, heading, 0.12);
+      camera.position.set(
+        activeVehicle.position.x + Math.sin(camYaw) * camDist,
+        camHeight,
+        activeVehicle.position.z + Math.cos(camYaw) * camDist
+      );
+      camera.lookAt(
+        activeVehicle.position.x - Math.sin(camYaw) * 4.0,
+        lookHeight,
+        activeVehicle.position.z - Math.cos(camYaw) * 4.0
+      );
+
+      // 4. Keep floor, neon grid, sky & distant sun anchored around the vehicle's XZ coordinates
+      floor.position.x = activeVehicle.position.x;
+      floor.position.z = activeVehicle.position.z;
+      grid.position.x = Math.floor(activeVehicle.position.x / GRID_CELL) * GRID_CELL;
+      grid.position.z = Math.floor(activeVehicle.position.z / GRID_CELL) * GRID_CELL;
+
+      stars.position.x = activeVehicle.position.x;
+      stars.position.z = activeVehicle.position.z;
+      sun.position.set(activeVehicle.position.x, 16, activeVehicle.position.z - 160);
+      sunHalo.position.set(activeVehicle.position.x, 16, activeVehicle.position.z - 162);
+
+      // 5. Wrap highway guide lines & 360° city buildings seamlessly around the vehicle
+      for (const line of guideLines) {
+        while (line.position.x - activeVehicle.position.x > HALF_SPAN) line.position.x -= WORLD_SPAN;
+        while (line.position.x - activeVehicle.position.x < -HALF_SPAN) line.position.x += WORLD_SPAN;
+        line.position.z = activeVehicle.position.z;
+      }
+
+      for (const b of buildings) {
+        while (b.position.x - activeVehicle.position.x > HALF_SPAN) b.position.x -= WORLD_SPAN;
+        while (b.position.x - activeVehicle.position.x < -HALF_SPAN) b.position.x += WORLD_SPAN;
+        while (b.position.z - activeVehicle.position.z > HALF_SPAN) b.position.z -= WORLD_SPAN;
+        while (b.position.z - activeVehicle.position.z < -HALF_SPAN) b.position.z += WORLD_SPAN;
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
